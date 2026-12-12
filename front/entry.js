@@ -1,11 +1,13 @@
 import {atRevision, json, mutate, orderPath, RequestError} from './api.js';
-import {bench, workOrder} from './bench.js';
-import {button, field, form, input, node, title} from './dom.js';
+import {bench} from './bench.js';
+import {button, node} from './dom.js';
 
 const extensions = {
   materials: () => import('./materials.js'),
   handoffs: () => import('./handoffs.js'),
   trace: () => import('./trace.js'),
+  order: () => import('./order.js'),
+  stations: () => import('./stations.js'),
 };
 
 const app = document.querySelector('#app');
@@ -95,7 +97,7 @@ function openTrace(id) {
   void show('trace');
 }
 
-async function loadBoard() {
+async function loadBoard(refreshPanel = true) {
   boardRequest?.abort();
   const request = new AbortController();
   boardRequest = request;
@@ -107,7 +109,7 @@ async function loadBoard() {
     revisionLabel.textContent = '工单台版次 ' + data.revision;
     list = bench(data, selection, {send, open: selectOrder, filter: selectFilter});
     sidebar.replaceChildren(list.mount);
-    await show(selection.view);
+    if (refreshPanel) await show(selection.view);
   } catch (error) {
     if (!request.signal.aborted) message(error.message, true);
   } finally {
@@ -115,24 +117,20 @@ async function loadBoard() {
   }
 }
 
-function manageStations() {
-  return node('section', {class: 'card'}, title('工位管理', '暂停时不能开新工，已开工试次仍能办理结果。'),
-    data.stations.map(station => node('article', {class: 'subcard'},
-      node('h3', {}, station.title),
-      node('p', {}, `${station.id} · ${station.enabled ? '开放' : '暂停'} · ${station.active ?? '空闲'}`),
-      form(station.enabled ? `暂停 ${station.id}` : `恢复 ${station.id}`, values => send('station', {
-        ...values, enabled: !station.enabled, stationId: station.id,
-      }), [field('变更原因', input('reason', {maxlength: 100}))]))));
-}
-
 async function assemble(view, signal) {
   const {order, traceRevision} = selection;
   const {revision} = data;
-  if (view === 'stations') return manageStations();
+  if (view === 'stations') {
+    const module = await extensions.stations();
+    return module.manageStations(data, send);
+  }
   if (view === 'order') {
     if (!order) return node('section', {class: 'empty'}, '请选择工单查看办理进度');
-    const detail = await atRevision(orderPath(order), revision, signal);
-    return workOrder(detail, send, openTrace, () => show('handoffs'));
+    const [detail, module] = await Promise.all([
+      atRevision(orderPath(order), revision, signal),
+      extensions.order(),
+    ]);
+    return module.workOrder(detail, send, openTrace, () => show('handoffs'));
   }
   const module = await extensions[view]();
   if (signal.aborted) return null;
@@ -140,11 +138,21 @@ async function assemble(view, signal) {
     order, signal, send,
     revision: view === 'trace' ? traceRevision : revision,
     latest: revision,
+    receipt,
+    openOrder: selectOrder,
     refreshTrace() {
       selection.traceRevision = data.revision;
       void show('trace');
     },
   });
+}
+
+async function receipt(values, operationId) {
+  const result = await mutate({action: 'handoff', id: operationId ?? crypto.randomUUID(),
+    data: {...values, revision: values.revision ?? data.revision}});
+  if (result.orderId) selection.order = result.orderId;
+  await loadBoard(false);
+  return result;
 }
 
 async function show(view) {

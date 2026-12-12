@@ -53,24 +53,22 @@ test('HTTP 丢失原响应的客户端拿回原回执，不重复占用', async 
 test('CSV 下载与历史 JSON 绑定，后续签收不会串到旧版', async t => {
   const app = await serve(t);
   const orderId = approved(app);
+  app.next('seal', {orderId, sealer: '出库岗', number: 'F-19', note: '样机柜'});
   const old = app.read().revision;
-  const before = await app.get('/api/orders/' + orderId + '/trace.csv?revision=' + old);
-  assert.equal(before.status, 200);
-  assert.equal(before.headers.get('content-type'), 'text/csv; charset=utf-8');
-  assert.equal(before.headers.get('content-disposition'), 'attachment; filename="S-001-r5.csv"');
-  const acceptedCsv = await before.text();
-  assert.match(acceptedCsv, /"B-21","4","consumed","accepted"/u);
+  const acceptedCsv = await (await app.get('/api/orders/' + orderId + '/trace.csv?revision=' + old)).text();
+  assert.match(acceptedCsv, /"B-21","4","consumed","sealed"/u);
   const submit = await app.post('handoff', {
-    orderId, recipient: '项目导师', location: '接收室', receipt: 'H-19',
+    orderId, number: 'F-19', recipient: '项目导师', location: '接收室', receipt: 'H-19',
   }, 'handoff_http');
   assert.equal(submit.status, 201);
   const latest = await app.get('/api/orders/' + orderId + '/trace.csv');
-  assert.equal(latest.headers.get('content-disposition'), 'attachment; filename="S-001-r6.csv"');
-  assert.match(await latest.text(), /"delivered","检验岗位","H-19"/u);
+  assert.equal(latest.headers.get('content-disposition'), 'attachment; filename="S-001-r7.csv"');
+  assert.match(await latest.text(),
+    /"delivered","检验岗位","F-19","signed","F-19:signed","H-19","项目导师"/u);
   const repeat = await app.get('/api/orders/' + orderId + '/trace.csv?revision=' + old);
   assert.equal(await repeat.text(), acceptedCsv);
   const history = await (await app.get('/api/orders/' + orderId + '/trace?revision=' + old)).json();
-  assert.equal(history.order.phase, 'accepted');
+  assert.equal(history.order.phase, 'sealed');
   assert.equal(history.attempts[0].handoff, undefined);
   assert.equal((await (await app.get('/api/transfers')).json()).items[0].handoff.receipt, 'H-19');
 });
@@ -136,4 +134,28 @@ test('无效请求通过结构化错误返回并保留工单台版次', async t 
   const board = await (await app.get('/api/board')).json();
   assert.equal(board.revision, 0);
   assert.deepEqual(board.orders, []);
+});
+
+test('交接核对接口按封箱单号与签收编号答复，且不写入版次', async t => {
+  const app = await serve(t);
+  const orderId = approved(app);
+  app.next('seal', {orderId, sealer: '出库岗', number: 'F-77', note: '样机柜'});
+  const revision = app.read().revision;
+  const open = await (await app.get('/api/handoff?number=F-77&receipt=R-77')).json();
+  assert.equal(open.state, 'sealed');
+  assert.equal(open.orderId, orderId);
+  assert.equal(app.read().revision, revision);
+  const signed = await app.post('handoff', {
+    orderId, number: 'F-77', recipient: '保管岗', location: '样机柜', receipt: 'R-77',
+  }, 'sign_http_77');
+  assert.equal(signed.status, 201);
+  const again = await (await app.get('/api/handoff?number=F-77&receipt=R-77')).json();
+  assert.equal(again.state, 'delivered');
+  assert.equal(again.handoff.receipt, 'R-77');
+  const wrong = await (await app.get('/api/handoff?number=F-77&receipt=OTHER')).json();
+  assert.equal(wrong.state, 'receipt_conflict');
+  assert.equal(wrong.blocked, true);
+  const missing = await app.get('/api/handoff?number=F-77');
+  assert.equal(missing.status, 422);
+  assert.equal((await missing.json()).error, 'invalid_input');
 });

@@ -1,7 +1,9 @@
 import {methods} from './catalog.js';
 import {reserve, settle} from './inventory.js';
 import {assignment, begin, finish, setStation} from './stations.js';
-import {certify, dispatch} from './custody.js';
+import {
+  certify, receive as acceptReceipt, returnInspection, seal as sealSample, withdrawSeal,
+} from './custody.js';
 import {entry, notice, requireRule, text, whole} from './rules.js';
 
 function create(state, input, at) {
@@ -83,12 +85,20 @@ const transitions = {
     certify(order, order.attempts.at(-1), input, methods[order.method], at);
   },
   handoff(state, order, input, at) {
+    allow(order, ['sealed']);
+    acceptReceipt(state, order, order.attempts.at(-1), input, at);
+  },
+  seal(state, order, input, at) {
     allow(order, ['accepted']);
-    const receipt = text(input.receipt, '签收编号', 40);
-    const used = Object.values(state.orders).some(candidate =>
-      candidate.attempts.some(attempt => attempt.handoff?.receipt === receipt));
-    requireRule(!used, 'receipt_used', '签收编号已用于另一笔交接', 409);
-    dispatch(order, order.attempts.at(-1), input, at);
+    sealSample(state, order, order.attempts.at(-1), input, at);
+  },
+  withdraw(state, order, input, at) {
+    allow(order, ['sealed']);
+    withdrawSeal(order, order.attempts.at(-1), input, at);
+  },
+  retrial(state, order, input, at) {
+    allow(order, ['sealed']);
+    returnInspection(order, order.attempts.at(-1), input, at);
   },
 };
 

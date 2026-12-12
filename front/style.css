@@ -7,6 +7,7 @@
   --rule: #cbd8d4;
 }
 * { box-sizing: border-box; }
+html { overflow-y: scroll; }
 body { margin: 0; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 1.55rem; }
@@ -16,6 +17,7 @@ h3 { font-size: 1rem; }
 .site, .layout, .notices { max-width: 74rem; margin-inline: auto; padding-inline: 1rem; }
 .site { padding-block: 1.15rem .65rem; display: flex; gap: .9rem; justify-content: space-between; flex-wrap: wrap; }
 .stamp, .muted, small { color: #526663; }
+.stamp { min-height: 1.5em; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 button, input, select, .download { font: inherit; border: 1px solid var(--rule); border-radius: .35rem; padding: .4rem .55rem; min-width: 0; color: inherit; background: #fff; }
 button, summary, .download { cursor: pointer; }
@@ -53,5 +55,8 @@ th { background: #eff3f2; }
 @media (max-width: 720px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
   .site, .layout, .notices { padding-inline: .65rem; }
+  .site { flex-direction: column; align-items: stretch; gap: .5rem; }
   .bench, .card { padding: .7rem; }
 }
+.sync-result { margin-top: .55rem; display: grid; gap: .4rem; }
+.sync-result:empty { margin: 0; }

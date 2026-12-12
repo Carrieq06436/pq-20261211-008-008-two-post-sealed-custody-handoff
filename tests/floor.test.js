@@ -130,11 +130,15 @@ test('实际终检退回后第二次使用新料，交接只接受本次通过�
   app.next('start', {orderId, operator: '第二班'});
   app.next('conclude', {orderId, outcome: 'made'});
   app.next('inspect', {orderId, inspector: '周老师', criteria: {尺寸: true, 边缘: true}});
+  assert.throws(() => app.next('handoff', handoff), {code: 'phase_conflict'});
   assert.equal(transfers(app.read()).items[0].attemptId, orderId + '/2');
-  app.next('handoff', handoff);
+  assert.equal(transfers(app.read()).items[0].phase, 'accepted');
+  app.next('seal', {orderId, sealer: '出库岗甲', number: 'F-001', note: '样机柜上层'});
+  app.next('handoff', {...handoff, number: 'F-001'});
   const complete = app.read();
   assert.equal(complete.orders[orderId].attempts[0].handoff, undefined);
   assert.equal(complete.orders[orderId].attempts[1].handoff.receipt, 'A-1');
+  assert.equal(complete.orders[orderId].attempts[1].handoff.seal, 'F-001');
   assert.equal(trace(complete, orderId).consumption, 8);
   assert.equal(board(complete).counts.delivered, 1);
   assert.equal(transfers(complete).items[0].handoff.pieces, 2);
@@ -143,7 +147,13 @@ test('实际终检退回后第二次使用新料，交接只接受本次通过�
 test('不同工艺用不同的料件和判定项，签收编号不可跨单重复', t => {
   const app = state(t);
   const earlier = approved(app);
-  app.next('handoff', {orderId: earlier, recipient: '黎老师', location: '展品仓', receipt: 'ZX-3'});
+  assert.throws(() => app.next('handoff', {
+    orderId: earlier, recipient: '黎老师', location: '展品仓', receipt: 'ZX-3',
+  }), {code: 'phase_conflict'});
+  app.next('seal', {orderId: earlier, sealer: '出库岗乙', number: 'F-100', note: '展品仓货架'});
+  app.next('handoff', {
+    orderId: earlier, number: 'F-100', recipient: '黎老师', location: '展品仓', receipt: 'ZX-3',
+  });
   const later = reserved(app, {method: 'printing', title: '连接支架'}, {stationId: 'P-01', lotId: 'F-08'});
   app.next('start', {orderId: later, operator: '专用岗'});
   app.next('conclude', {orderId: later, outcome: 'made'});
@@ -153,12 +163,13 @@ test('不同工艺用不同的料件和判定项，签收编号不可跨单重�
     orderId: later, inspector: '检验甲', criteria: {尺寸: true, 边缘: true},
   }), {code: 'invalid_input'});
   app.next('inspect', {orderId: later, inspector: '检验甲', criteria: {孔距: true, 承托: true}});
+  app.next('seal', {orderId: later, sealer: '出库岗丙', number: 'F-200', note: '支架柜'});
   const before = app.read();
   assert.throws(() => app.next('handoff', {
-    orderId: later, recipient: '胡老师', location: '展品仓', receipt: ' ZX-3 ',
+    orderId: later, number: 'F-200', recipient: '胡老师', location: '展品仓', receipt: ' ZX-3 ',
   }), {code: 'receipt_used'});
   assert.deepEqual(app.read(), before);
-  assert.equal(detail(before, later).phase, 'accepted');
+  assert.equal(detail(before, later).phase, 'sealed');
   assert.equal(transfers(before).items.filter(item => item.handoff).length, 1);
 });
 

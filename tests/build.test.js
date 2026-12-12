@@ -13,11 +13,14 @@ test('构建由同一入口生成，拆包清单与双产物都能独立核验',
   assert.equal(manifest.split.entry, 'entry.js');
   assert.equal(manifest.single.chunks.length, 1);
   const optional = manifest.split.chunks.filter(chunk => chunk.dynamic);
-  assert.deepEqual(optional.map(chunk => chunk.facade).sort(), ['handoffs.js', 'materials.js', 'trace.js']);
+  assert.deepEqual(optional.map(chunk => chunk.facade).sort(),
+    ['handoffs.js', 'materials.js', 'order.js', 'stations.js', 'trace.js']);
   const start = manifest.split.chunks.find(chunk => chunk.entry);
   assert.equal(start.imports.length, 0);
-  assert.equal(start.dynamicImports.length, 3);
+  assert.equal(start.dynamicImports.length, 5);
   assert.ok(start.gzip < manifest.single.chunks[0].gzip);
+  assert.ok(start.bytes < manifest.single.chunks[0].bytes * 0.5,
+    '拆包入口须明显小于整包，首屏才不至于超预算');
   for (const chunk of optional) {
     assert.ok(start.dynamicImports.includes(chunk.name));
     assert.match(chunk.name, /^chunks\/[a-z]+-[A-Za-z0-9_-]+\.js$/u);

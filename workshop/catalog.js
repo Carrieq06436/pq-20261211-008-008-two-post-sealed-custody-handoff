@@ -49,6 +49,7 @@ export const phases = {
   failed: '待复做',
   checking: '待终检',
   accepted: '待交接',
+  sealed: '已封箱待签',
   delivered: '已交接',
   canceled: '已撤单',
 };

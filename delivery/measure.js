@@ -18,6 +18,12 @@ export const network = {
 
 export const cpuRate = 3;
 
+export const budget = {
+  firstScreenJsBodyBytes: 16800,
+  firstScreenSplitReduction: 0.18,
+  layoutShift: 0.02,
+};
+
 export async function meter(context, page, chunks) {
   const session = await context.newCDPSession(page);
   await session.send('Network.enable');

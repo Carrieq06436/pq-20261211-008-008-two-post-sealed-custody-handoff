@@ -1,7 +1,7 @@
 import {methods, phases} from '../workshop/catalog.js';
 import {choices, inventory} from '../workshop/inventory.js';
 import {assess, candidates} from '../workshop/stations.js';
-import {dispatches} from '../workshop/custody.js';
+import {dispatches, handoffLookup} from '../workshop/custody.js';
 import {entry} from '../workshop/rules.js';
 
 const actions = {
@@ -10,7 +10,8 @@ const actions = {
   running: ['conclude'],
   failed: ['plan', 'cancel'],
   checking: ['inspect'],
-  accepted: ['handoff'],
+  accepted: ['seal'],
+  sealed: ['handoff', 'withdraw', 'retrial'],
   delivered: [],
   canceled: [],
 };
@@ -70,7 +71,10 @@ const eventLabels = {
   failed: '试制失败',
   accepted: '终检通过',
   rejected: '终检退回',
-  delivered: '确认交接',
+  sealed: '出库封箱',
+  seal_withdrawn: '撤回封箱',
+  returned_inspection: '拆封退检',
+  delivered: '核验签收',
   canceled: '撤单',
 };
 
@@ -99,6 +103,10 @@ export function transfers(state) {
   return {revision: state.revision, items: dispatches(state)};
 }
 
+export function handoffStatus(state, number, receipt) {
+  return {revision: state.revision, ...handoffLookup(state, number, receipt)};
+}
+
 function csvCell(value) {
   let cell = String(value ?? '');
   if (/^[=+\-@\t\r\n]/u.test(cell)) cell = "'" + cell;
@@ -106,11 +114,17 @@ function csvCell(value) {
 }
 
 export function traceCsv(report) {
-  const header = ['版次', '工单', '样机', '尝试', '工位', '材料批', '数量', '材料状态', '结果', '检验员', '签收编号'];
-  const rows = report.attempts.map(attempt => [
-    report.revision, report.order.id, report.order.title, attempt.id, attempt.stationId,
-    attempt.material.lotId, attempt.material.quantity, attempt.material.status,
-    attempt.status, attempt.inspection?.inspector, attempt.handoff?.receipt,
-  ]);
+  const header = ['版次', '工单', '样机', '尝试', '工位', '材料批', '数量', '材料状态', '结果',
+    '检验员', '封箱单号', '封箱状态', '封箱历史', '签收编号', '接收人'];
+  const rows = report.attempts.map(attempt => {
+    const seal = attempt.seals?.at(-1);
+    return [
+      report.revision, report.order.id, report.order.title, attempt.id, attempt.stationId,
+      attempt.material.lotId, attempt.material.quantity, attempt.material.status,
+      attempt.status, attempt.inspection?.inspector, seal?.number, seal?.status,
+      (attempt.seals ?? []).map(record => record.number + ':' + record.status).join('; '),
+      attempt.handoff?.receipt, attempt.handoff?.recipient,
+    ];
+  });
   return [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
